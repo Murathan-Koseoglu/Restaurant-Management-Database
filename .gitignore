@@ -1,0 +1,9 @@
+# Editors and OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Local database dumps and credentials
+*.log
+.env
