@@ -118,4 +118,4 @@ The supplied SQL script includes fictional sample records representing **9 peopl
 
 This is a **database-level academic prototype**, not a deployed restaurant management application. It does not include an interactive application interface, payment processing, user authentication, automated business workflows, or per-user access enforcement. Reporting views provide reusable queries, not role-based permissions. The proposed indexes have not been benchmarked against production-scale data.
 
-**Academic context:** Group project · Industrial Engineering · Hochschule Bielefeld (HSBI) · Winter semester 2025–2026.
+**Academic context:** Industrial Engineering · Hochschule Bielefeld (HSBI) · Winter semester 2025–2026.
