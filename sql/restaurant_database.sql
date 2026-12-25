@@ -1,18 +1,17 @@
--- Restaurant Management Database: schema, sample data, indexes, and views
--- Tested target syntax: MySQL 8.0.16+ (CHECK constraints require 8.0.16+).
--- Non-destructive setup: no database or table is dropped.
--- Run once against a NEW/EMPTY RestaurantDB schema; pre-existing tables will cause an error.
--- The inserted records are fictional demonstration data.
+-- Restaurant management database: schema, sample data, indexes and views.
+-- Requires MySQL 8.0.16+ (first version that enforces CHECK constraints).
+-- Run once on an empty server or schema. Nothing is dropped, so a second run stops
+-- at the first existing table. All records are fictional.
 
 CREATE DATABASE IF NOT EXISTS RestaurantDB
     CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
-USE RestaurantDB; 
+USE RestaurantDB;
 
--- Set safe SQL mode for MySQL 8 (optional)
+-- Reject invalid values and ambiguous GROUP BY queries
 SET SESSION sql_mode = 'STRICT_TRANS_TABLES,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION,ONLY_FULL_GROUP_BY';
 
 -- ======================================================================
--- PART 1: SCHEMA (tables, keys, constraints) - English names
+-- PART 1: SCHEMA
 -- ======================================================================
 
 -- Person (supertype)
@@ -121,7 +120,7 @@ CREATE TABLE Restaurant_Table (
 CREATE TABLE Orders (
     Order_ID INT PRIMARY KEY AUTO_INCREMENT,
     OrderDateTime DATETIME NOT NULL,
-    Status VARCHAR(20) NOT NULL DEFAULT 'Received', -- Received, Preparing, Ready, Paid, Cancelled
+    Status VARCHAR(20) NOT NULL DEFAULT 'Received', -- Received, Preparing, Ready, Served, Paid, Cancelled
     Type VARCHAR(10) NOT NULL, -- Dine-in, Online, Takeaway
     SpecialInstructions TEXT,
     Customer_ID INT NOT NULL,
@@ -221,7 +220,7 @@ CREATE TABLE Recipe_Line (
 ) ENGINE=InnoDB;
 
 -- ======================================================================
--- PART 2: SAMPLE DATA (adapted from your data, English names)
+-- PART 2: SAMPLE DATA
 -- ======================================================================
 
 -- Persons (customers & staff)
@@ -291,7 +290,7 @@ INSERT INTO Ingredient (Name, Unit, CurrentStock, ReorderLevel, Supplier_ID) VAL
 ('Tea Leaves', 'kg', 4.0, 1.5, 4),
 ('Garlic', 'kg', 3.5, 1.0, 5),
 ('Olive Oil', 'liter', 12.0, 5.0, 5),
-('Eggs', 'piece', 120, 50, 3);
+('Eggs', 'piece', 40, 50, 3); -- below reorder level: appears in v_low_stock_alert
 
 -- Recipe lines
 INSERT INTO Recipe_Line (Item_ID, Ingredient_ID, Quantity_Required) VALUES
@@ -311,7 +310,7 @@ INSERT INTO Recipe_Line (Item_ID, Ingredient_ID, Quantity_Required) VALUES
 -- Restaurant tables
 INSERT INTO Restaurant_Table (TableNumber, Capacity, Status) VALUES
 ('T01', 2, 'Vacant'),
-('T02', 4, 'Vacant'),
+('T02', 4, 'Occupied'),
 ('T03', 6, 'Vacant'),
 ('T04', 2, 'Vacant'),
 ('T05', 4, 'Vacant'),
@@ -325,9 +324,10 @@ INSERT INTO Orders (OrderDateTime, Status, Type, SpecialInstructions, Customer_I
 ('2024-01-15 13:15:00', 'Paid', 'Online', 'Extra napkins', 2, NULL, 6, NULL, '2024-01-15 13:15:00', '2024-01-15 13:17:00', '2024-01-15 13:30:00'),
 ('2024-01-14 19:30:00', 'Paid', 'Takeaway', 'Allergic to peanuts', 3, 7, 6, NULL, '2024-01-14 19:30:00', '2024-01-14 19:32:00', '2024-01-14 19:45:00'),
 ('2024-01-13 11:45:00', 'Paid', 'Dine-in', 'Birthday celebration', 4, 7, 6, 2, '2024-01-13 11:45:00', '2024-01-13 11:47:00', '2024-01-13 12:00:00'),
-('2024-01-12 18:00:00', 'Ready', 'Dine-in', 'Table by window', 1, 7, 6, 3, '2024-01-12 18:00:00', '2024-01-12 18:02:00', '2024-01-12 18:20:00'),
-('2024-01-12 20:15:00', 'Preparing', 'Online', 'Contactless delivery', 2, NULL, 6, NULL, '2024-01-12 20:15:00', '2024-01-12 20:17:00', NULL),
-('2024-01-11 14:30:00', 'Received', 'Takeaway', 'Separate sauces', 3, NULL, 6, NULL, '2024-01-11 14:30:00', NULL, NULL);
+('2024-01-12 18:00:00', 'Paid', 'Dine-in', 'Table by window', 1, 7, 6, 3, '2024-01-12 18:00:00', '2024-01-12 18:02:00', '2024-01-12 18:20:00'),
+('2024-01-15 18:40:00', 'Ready', 'Online', 'Contactless delivery', 2, NULL, 6, NULL, '2024-01-15 18:40:00', '2024-01-15 18:42:00', '2024-01-15 18:55:00'),
+('2024-01-15 19:05:00', 'Preparing', 'Online', 'Separate sauces', 3, NULL, 6, NULL, '2024-01-15 19:05:00', '2024-01-15 19:08:00', NULL),
+('2024-01-15 19:10:00', 'Received', 'Dine-in', NULL, 4, 7, 6, 2, '2024-01-15 19:10:00', NULL, NULL);
 
 -- Order lines
 INSERT INTO Order_Line (Order_ID, Item_ID, Quantity, SpecialRequest, LineSubtotal) VALUES
@@ -344,7 +344,9 @@ INSERT INTO Order_Line (Order_ID, Item_ID, Quantity, SpecialRequest, LineSubtota
 (6, 8, 1, 'Decaf option', 7.99),
 (6, 9, 3, NULL, 5.97),
 (7, 10, 1, 'Extra bread', 5.99),
-(7, 2, 1, NULL, 12.99);
+(7, 2, 1, NULL, 12.99),
+(8, 7, 2, NULL, 29.98),
+(8, 9, 2, NULL, 3.98);
 
 -- Reservations
 INSERT INTO Reservation (ReservationDateTime, PartySize, Status, Customer_ID, Table_ID) VALUES
@@ -365,39 +367,35 @@ INSERT INTO PO_Line (PO_ID, Ingredient_ID, Quantity_Ordered, Unit_Cost) VALUES
 (1, 2, 15.0, 1.80),
 (2, 3, 8.0, 12.00),
 (2, 4, 12.0, 8.50),
-(3, 5, 5.0, 9.00);
+(3, 5, 5.0, 9.00),
+(3, 12, 180, 0.25);
 
 -- Delivery records
 INSERT INTO Delivery (Status, DeliveryAddress, Order_ID, DeliveryStaff_ID, time_assigned, time_picked_up, time_delivered) VALUES
 ('Delivered', '456 Oak Ave', 2, 8, '2024-01-15 13:20:00', '2024-01-15 13:35:00', '2024-01-15 13:55:00'),
-('On the way', '123 Main St, Apt 4B', 6, 8, '2024-01-12 20:20:00', '2024-01-12 20:30:00', NULL),
-('Assigned', '789 Pine Rd', 7, 8, '2024-01-11 14:35:00', NULL, NULL);
+('On the way', '456 Oak Ave', 6, 8, '2024-01-15 18:45:00', '2024-01-15 18:58:00', NULL),
+('Assigned', '789 Pine Rd', 7, 8, '2024-01-15 19:12:00', NULL, NULL);
 
 -- ======================================================================
 -- PART 3: INDEXES FOR COMMON QUERY PATTERNS
+-- (InnoDB already creates an index for every foreign key.)
 -- ======================================================================
 
 CREATE INDEX idx_Person_Name ON Person(LastName, FirstName);
 CREATE UNIQUE INDEX idx_Person_Email ON Person(Email);
 CREATE INDEX idx_Order_DateTime ON Orders(OrderDateTime);
 CREATE INDEX idx_Order_Status ON Orders(Status);
-CREATE INDEX idx_Order_Customer ON Orders(Customer_ID);
 CREATE INDEX idx_MenuItem_Category ON Menu_Item(Category);
 CREATE INDEX idx_MenuItem_Price ON Menu_Item(Price);
 CREATE INDEX idx_Reservation_DateTime ON Reservation(ReservationDateTime);
-CREATE INDEX idx_Reservation_Table ON Reservation(Table_ID);
 CREATE INDEX idx_Delivery_Status ON Delivery(Status);
-CREATE INDEX idx_Delivery_Staff ON Delivery(DeliveryStaff_ID);
-CREATE INDEX idx_OrderLine_Item ON Order_Line(Item_ID);
-CREATE INDEX idx_Ingredient_Stock ON Ingredient(CurrentStock);
-CREATE INDEX idx_Order_Complete ON Orders(Customer_ID, Status, OrderDateTime);
-
+CREATE INDEX idx_Order_Customer_Status ON Orders(Customer_ID, Status, OrderDateTime);
 
 -- ======================================================================
--- PART 4: READ-ONLY BUSINESS VIEWS (not a user authorization system)
+-- PART 4: REPORTING VIEWS
 -- ======================================================================
 
--- Only Paid orders count as recognized sample revenue.
+-- Revenue counts paid orders only.
 CREATE OR REPLACE VIEW v_daily_revenue AS
 SELECT DATE(o.OrderDateTime) AS sales_date,
        COUNT(DISTINCT o.Order_ID) AS paid_orders,
@@ -417,7 +415,7 @@ JOIN Menu_Item mi ON mi.Item_ID = ol.Item_ID
 LEFT JOIN Restaurant_Table rt ON rt.Table_ID = o.Table_ID
 WHERE o.Status IN ('Received', 'Preparing');
 
--- Demonstrates reporting across customers and orders; it is NOT scoped to a login.
+-- One row per order with its total.
 CREATE OR REPLACE VIEW v_customer_order_history AS
 SELECT c.Person_ID AS Customer_ID,
        CONCAT(p.FirstName, ' ', p.LastName) AS customer_name,

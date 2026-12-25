@@ -1,5 +1,5 @@
--- RestaurantDB analytical SQL portfolio queries (MySQL 8.0+)
--- Run AFTER sql/restaurant_database.sql.
+-- Business questions answered on RestaurantDB (MySQL 8.0+).
+-- Run after sql/restaurant_database.sql.
 USE RestaurantDB;
 
 -- 1) Daily revenue: COUNT(DISTINCT) avoids counting individual order lines as orders.
@@ -25,7 +25,6 @@ GROUP BY mi.Item_ID, mi.Name
 ORDER BY units_sold DESC, revenue DESC;
 
 -- 3) Ingredient stock compared against item-specific reorder levels.
--- The current demonstration data may have no low-stock items.
 SELECT i.Name AS ingredient, i.Unit,
        i.CurrentStock, i.ReorderLevel,
        CASE WHEN i.CurrentStock <= i.ReorderLevel
@@ -62,21 +61,21 @@ SELECT ROUND(AVG(TIMESTAMPDIFF(MINUTE, time_received, time_ready)), 2)
 FROM Orders
 WHERE time_received IS NOT NULL AND time_ready IS NOT NULL;
 
--- 7) Examples of the implemented SQL views.
+-- 7) The reporting views.
 SELECT * FROM v_daily_revenue ORDER BY sales_date DESC;
 SELECT * FROM v_kitchen_order_queue ORDER BY OrderDateTime, Order_ID;
 SELECT * FROM v_customer_order_history ORDER BY OrderDateTime DESC;
 SELECT * FROM v_low_stock_alert ORDER BY ingredient;
 
 -- ======================================================================
--- MAIN REPORT: consolidated operational and financial indicators
+-- 8) Management report: all key figures in one row
 -- ======================================================================
 
--- Uses CTEs + window functions + JSON_ARRAYAGG (MySQL 8.0)
+-- CTEs, window functions and JSON aggregation. Run with \G in the mysql client.
 WITH
 -- Top items aggregated (paid orders only)
 top_items AS (
-    SELECT 
+    SELECT
         mi.Item_ID,
         mi.Name AS item_name,
         mi.Category AS category,
@@ -102,7 +101,7 @@ top1 AS (
 ),
 -- Best customer by paid spend
 customer_spend AS (
-    SELECT 
+    SELECT
         c.Person_ID,
         CONCAT(p.FirstName, ' ', p.LastName) AS customer_name,
         SUM(ol.LineSubtotal) AS total_spent
@@ -114,22 +113,22 @@ customer_spend AS (
     ORDER BY total_spent DESC
     LIMIT 1
 ),
--- Most active chef (by number of orders prepared)
+-- Chef with the most orders ready or paid
 chef_activity AS (
-    SELECT 
+    SELECT
         ch.Person_ID,
         CONCAT(p.FirstName, ' ', p.LastName) AS chef_name,
         COUNT(o.Order_ID) AS orders_prepared
     FROM Chef ch
     JOIN Person p ON p.Person_ID = ch.Person_ID
-    LEFT JOIN Orders o ON o.Chef_ID = ch.Person_ID
+    LEFT JOIN Orders o ON o.Chef_ID = ch.Person_ID AND o.time_ready IS NOT NULL
     GROUP BY ch.Person_ID
     ORDER BY orders_prepared DESC
     LIMIT 1
 ),
 -- Most used table
 table_usage AS (
-    SELECT 
+    SELECT
         rt.Table_ID,
         rt.TableNumber,
         COUNT(o.Order_ID) AS orders_count
@@ -139,9 +138,9 @@ table_usage AS (
     ORDER BY orders_count DESC
     LIMIT 1
 ),
--- Top10 as JSON array (JSON_ARRAYAGG element order is not guaranteed)
+-- JSON_ARRAYAGG does not guarantee an order, so every element carries its rank
 top10_json AS (
-    SELECT 
+    SELECT
         JSON_ARRAYAGG(
             JSON_OBJECT(
                 'rank', rn,
@@ -151,17 +150,17 @@ top10_json AS (
                 'revenue', FORMAT(revenue, 2)
             )
         ) AS top10_list
-    FROM top10 AS sorted_top10
+    FROM top10
 )
-SELECT 
-    'RESTAURANT FULL SYSTEM REPORT' AS dashboard_title,
+SELECT
+    'Restaurant management report' AS report,
     -- ===== REVENUE =====
     (SELECT COUNT(*) FROM Orders WHERE Status = 'Paid') AS total_paid_orders,
-    (SELECT IFNULL(SUM(ol.LineSubtotal), 0) 
-     FROM Order_Line ol 
-     JOIN Orders o ON o.Order_ID = ol.Order_ID 
+    (SELECT IFNULL(SUM(ol.LineSubtotal), 0)
+     FROM Order_Line ol
+     JOIN Orders o ON o.Order_ID = ol.Order_ID
      WHERE o.Status = 'Paid') AS total_revenue,
-    (SELECT IFNULL(AVG(order_total), 0) 
+    (SELECT IFNULL(AVG(order_total), 0)
      FROM (
         SELECT o.Order_ID, SUM(ol.LineSubtotal) AS order_total
         FROM Orders o
@@ -181,7 +180,7 @@ SELECT
     (SELECT top10_list FROM top10_json) AS top_10_items_json,
     -- ===== CATEGORY BEST (by revenue) =====
     (SELECT category FROM (
-        SELECT 
+        SELECT
             mi.Category AS category,
             SUM(ol.LineSubtotal) AS cat_rev
         FROM Menu_Item mi
@@ -194,14 +193,14 @@ SELECT
     ) AS cat_best ) AS top_category,
     -- ===== ORDER FULFILLMENT =====
     (SELECT IFNULL(AVG(TIMESTAMPDIFF(MINUTE, o.time_received, o.time_ready)), 0)
-     FROM Orders o 
-     WHERE o.Status IN ('Ready','Paid') 
-        AND o.time_received IS NOT NULL 
+     FROM Orders o
+     WHERE o.Status IN ('Ready','Paid')
+        AND o.time_received IS NOT NULL
         AND o.time_ready IS NOT NULL ) AS avg_prep_time_min,
     -- ===== DELIVERY METRICS =====
     (SELECT COUNT(*) FROM Delivery WHERE Status = 'Delivered') AS successful_deliveries,
     (SELECT IFNULL(AVG(TIMESTAMPDIFF(MINUTE, d.time_picked_up, d.time_delivered)), 0)
-     FROM Delivery d 
+     FROM Delivery d
      WHERE d.time_picked_up IS NOT NULL AND d.time_delivered IS NOT NULL ) AS avg_delivery_time_min,
     -- ===== CUSTOMER =====
     (SELECT COUNT(*) FROM Customer) AS total_customers,
@@ -216,7 +215,5 @@ SELECT
     -- ===== STAFF =====
     (SELECT chef_name FROM chef_activity) AS most_active_chef,
     (SELECT orders_prepared FROM chef_activity) AS most_active_chef_orders,
-    -- ===== SUPPLIER & PURCHASE COSTS =====
-    (SELECT Name FROM Supplier ORDER BY Supplier_ID LIMIT 1) AS first_supplier,
+    -- ===== PURCHASE COSTS =====
     (SELECT IFNULL(SUM(pol.Quantity_Ordered * pol.Unit_Cost), 0) FROM PO_Line pol) AS total_purchasing_cost;
-

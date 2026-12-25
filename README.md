@@ -1,121 +1,108 @@
-# Restaurant Management Database System
+# Restaurant Management Database
 
-**MySQL 8 · Relational Database Design · SQL Analytics · Restaurant Operations**
+[![tests](https://github.com/Murathan-Koseoglu/Restaurant-Management-Database/actions/workflows/tests.yml/badge.svg)](https://github.com/Murathan-Koseoglu/Restaurant-Management-Database/actions/workflows/tests.yml)
+![MySQL](https://img.shields.io/badge/MySQL-8.0.16%2B-blue)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-An academic database engineering project developed for the **Databases** course in Industrial Engineering at **Hochschule Bielefeld (HSBI)** during the winter semester 2025–2026.
+A MySQL database that connects everything a restaurant records: orders, menu, recipes, stock,
+purchasing, reservations, deliveries and staff. Because the data is linked, one query can answer
+questions that cross departments, such as which items earn the most or what has to be reordered today.
 
-The project designs a unified relational data model for restaurant operations and demonstrates how structured SQL queries can support operational monitoring and business decisions across sales, procurement, inventory, reservations, and delivery services.
+**19 tables · 24 foreign keys · 19 `CHECK` constraints · 9 additional indexes · 4 reporting views**
 
-## Project Objective
-
-Restaurant processes generate related data across different functions: customer orders depend on menu items, recipes consume ingredients, replenishment requires suppliers, and deliveries and reservations involve customers and staff. Separating these records makes consistent reporting difficult.
-
-The objective was to model these relationships in a centralized **MySQL database**, populate it with realistic **fictional sample records**, and develop queries that turn operational data into interpretable management indicators.
-
-## Implemented Functionality
-
-| Business area | Database capabilities |
-| --- | --- |
-| **Order management** | Dine-in, online and takeaway orders; order lines; preparation timestamps; order statuses |
-| **Menu and recipes** | Menu item catalog; ingredient requirements per recipe |
-| **Inventory** | Ingredient stock, reorder levels and suppliers |
-| **Procurement** | Supplier purchase orders with ingredient line items and quantities |
-| **Reservations** | Customer reservations, party sizes, restaurant tables and table status |
-| **Delivery** | Delivery assignments, status tracking and event timestamps |
-| **Customers and staff** | Customer records, loyalty points and specialized employee roles |
-| **Business analytics** | Revenue, sales mix, best-selling products, customer spend, preparation time, stock and purchasing costs |
-
-## Database Design
-
-The implementation contains **19 relational tables** connected by primary and foreign keys. Its data model includes:
-
-- A `Person` supertype linked to `Customer` and `Staff`, with specialized staff-role tables.
-- `Orders` and `Order_Line` for transactions and their associated menu items.
-- `Menu_Item`, `Recipe_Line` and `Ingredient` for product–ingredient relationships.
-- `Supplier`, `Purchase_Order` and `PO_Line` for purchasing and replenishment.
-- `Reservation`, `Restaurant_Table` and `Delivery` for customer-facing operations.
+## Data model
 
 ```mermaid
 erDiagram
-    Person ||--o| Customer : profile
-    Person ||--o| Staff : employment
+    Person ||--o| Customer : "is a"
+    Person ||--o| Staff : "is a"
+    Staff ||--o| Manager : "is a"
+    Staff ||--o| Chef : "is a"
+    Staff ||--o| Waiter : "is a"
+    Staff ||--o| DeliveryStaff : "is a"
+    Staff ||--o| InventoryClerk : "is a"
     Customer ||--o{ Orders : places
-    Orders ||--o{ Order_Line : contains
-    Menu_Item ||--o{ Order_Line : sold_as
-    Menu_Item ||--o{ Recipe_Line : requires
-    Ingredient ||--o{ Recipe_Line : used_in
-    Supplier ||--o{ Ingredient : supplies
+    Waiter |o--o{ Orders : serves
+    Chef |o--o{ Orders : prepares
+    Restaurant_Table |o--o{ Orders : "ordered at"
+    Orders ||--|{ Order_Line : contains
+    Menu_Item ||--o{ Order_Line : "sold as"
+    Menu_Item ||--o{ Recipe_Line : needs
+    Ingredient ||--o{ Recipe_Line : "used in"
     Customer ||--o{ Reservation : makes
-    Restaurant_Table ||--o{ Reservation : assigned_to
-    Orders ||--o| Delivery : may_require
+    Restaurant_Table ||--o{ Reservation : "reserved by"
+    Orders ||--o| Delivery : "shipped as"
+    DeliveryStaff ||--o{ Delivery : drives
+    Supplier ||--o{ Ingredient : supplies
     Supplier ||--o{ Purchase_Order : receives
+    InventoryClerk ||--o{ Purchase_Order : issues
     Purchase_Order ||--o{ PO_Line : contains
-    Ingredient ||--o{ PO_Line : purchased_as
+    Ingredient ||--o{ PO_Line : "ordered as"
 ```
 
-The SQL implementation also defines **24 foreign-key relationships**, **19 `CHECK` constraints**, **14 explicit indexes**, and **four reusable reporting views**. The diagram shows selected relationships rather than every staff-role and operational link.
+Design decisions:
 
-## Business Process Integration
+- **Supertype and subtypes.** `Person` holds the shared contact data, and `Customer`, `Staff` and the
+  staff roles add their own attributes. Only a chef can be entered as the chef of an order, because the
+  foreign key points to `Chef` and not to `Staff`.
+- **Rules live in the database.** Status values, positive prices and quantities, table capacity and
+  non-negative stock are enforced by constraints, whichever application writes the data.
+- **Deliberate delete behavior.** Order lines disappear with their order (`CASCADE`), a supplier in use
+  cannot be deleted (`RESTRICT`), and an order survives when its waiter leaves (`SET NULL`).
+- **Price at the time of sale.** `Order_Line.LineSubtotal` is stored, so later price changes do not
+  alter past revenue.
 
-The database design links operational data across two core restaurant processes:
+## Questions it answers
 
-- **Order-to-Delivery:** `Customer`, `Orders`, `Order_Line` and, where applicable, `Delivery` connect customer demand with order records, preparation timestamps and delivery status. These relationships enable reporting on order fulfillment, preparation times and delivery performance.
-- **Procurement & Inventory:** `Supplier`, `Purchase_Order`, `PO_Line`, `Ingredient` and `Recipe_Line` connect supplier purchasing, ingredient stock levels and menu-item requirements. They provide a data foundation for monitoring replenishment needs and purchasing costs.
+[`sql/analytics.sql`](sql/analytics.sql) contains the queries, from simple aggregation to a management
+report built with CTEs, window functions and JSON aggregation. Two results from the sample data:
 
-This cross-functional model demonstrates **business process-oriented database design**: operational events and related records can be analyzed together rather than in isolation. It is a data model for process visibility, **not** a BPMN workflow engine or an automated process execution system.
+**What sells best?**
 
-## SQL Engineering and Analytics
+| menu_item | units_sold | revenue |
+| --- | ---: | ---: |
+| Margherita Pizza | 3 | 38.97 |
+| Grilled Salmon | 2 | 37.98 |
+| Caesar Salad | 2 | 17.98 |
 
-**Database implementation:** [`sql/restaurant_database.sql`](sql/restaurant_database.sql)
+**What has to be reordered?**
 
-Defines the schema, relationships and constraints; inserts demonstration data; creates indexes; and exposes reporting views. The script targets **MySQL 8.0.16+** and uses InnoDB.
+| ingredient | unit | stock | reorder level | status | supplier |
+| --- | --- | ---: | ---: | --- | --- |
+| Eggs | piece | 40 | 50 | REORDER | Dairy Distributors |
+| Chicken Breast | kg | 18.5 | 6 | OK | Quality Meats Ltd. |
 
-**Business analytics:** [`sql/analytics.sql`](sql/analytics.sql)
+The other queries cover daily revenue, purchasing cost per supplier, customer spending and kitchen
+preparation time. The views `v_daily_revenue`, `v_kitchen_order_queue`, `v_customer_order_history` and
+`v_low_stock_alert` keep the most common ones ready to use.
 
-Demonstrates business-oriented queries for:
+## Run it
 
-- Daily revenue and average order value from paid orders.
-- Product sales ranked by quantities and sales value.
-- Ingredient stock compared against replenishment thresholds.
-- Supplier purchase-order expenditure.
-- Customer spending and paid-order counts.
-- Recorded order-preparation times.
-- A consolidated restaurant report based on **CTEs**, **`ROW_NUMBER()`**, aggregate functions and **JSON aggregation**.
-
-Four reporting views are available: `v_daily_revenue`, `v_kitchen_order_queue`, `v_customer_order_history` and `v_low_stock_alert`.
-
-## Technology and Methods
-
-| Area | Tools and techniques |
-| --- | --- |
-| Database engine | MySQL 8.0.16+, InnoDB |
-| Data modeling | Relational modeling, subtype tables, junction tables |
-| Data integrity | Primary keys, foreign keys, unique indexes, `CHECK` constraints |
-| Querying | `JOIN`, grouping, aggregate functions, subqueries, CTEs, window functions |
-| Analytical output | Revenue metrics, operational KPIs, JSON aggregation |
-| Indexing | Single-column and composite indexes for common access patterns |
-
-## Running the Database
-
-**Requirements:** MySQL Server 8.0.16+ and a SQL client such as MySQL Workbench.
-
-Run the scripts in this order from the repository root:
+Requires MySQL 8.0.16 or newer. From the repository root:
 
 ```bash
 mysql -u root -p < sql/restaurant_database.sql
-mysql -u root -p < sql/analytics.sql
+mysql -u root -p --table < sql/analytics.sql
 ```
 
-Alternatively, open and execute each SQL file in **MySQL Workbench**, starting with `restaurant_database.sql`.
+In MySQL Workbench, open and execute the two files in the same order. The first script creates the
+database `RestaurantDB` and never drops anything, so it needs a server without an existing `RestaurantDB`.
 
-The first script creates the `RestaurantDB` database if needed, defines the database objects, and inserts fictional sample records. It is designed for a **new or empty** database: it does not drop existing tables, and running it again over an already populated schema can cause errors. The second script runs the analytical queries against the populated database.
+## Tests
 
-## Demonstration Dataset
+[`tests/run.sh`](tests/run.sh) loads the database into an empty server and checks that
 
-The supplied SQL script includes fictional sample records representing **9 people**, **10 menu items**, **12 ingredients**, **7 orders**, **4 reservations**, **3 purchase orders**, and **3 delivery records**. These demonstrate relational behavior and example reporting scenarios; they are **not actual restaurant business results**.
+- the sample data is consistent, for example that subtotals match prices and no meal is picked up before
+  it is ready ([`tests/checks.sql`](tests/checks.sql)),
+- the database rejects invalid changes, such as a negative price or an order without a customer,
+- every analytics query runs.
 
-## Project Scope
+GitHub Actions repeats this on MySQL 8.0 for every push.
 
-This is a **database-level academic prototype**, not a deployed restaurant management application. It does not include an interactive application interface, payment processing, user authentication, automated business workflows, or per-user access enforcement. Reporting views provide reusable queries, not role-based permissions. The proposed indexes have not been benchmarked against production-scale data.
+## Scope and context
 
-**Academic context:** Industrial Engineering · Hochschule Bielefeld (HSBI) · Winter semester 2025–2026.
+This is the database layer only, without a user interface, login or payment processing. All records are
+fictional, and the indexes have not been benchmarked on large data.
+
+Academic project for the course *Databases* in Industrial Engineering at Hochschule Bielefeld (HSBI),
+winter semester 2025–2026. Released under the [MIT License](LICENSE).
