@@ -1,9 +1,5 @@
 # Restaurant Management Database
 
-[![tests](https://github.com/Murathan-Koseoglu/Restaurant-Management-Database/actions/workflows/tests.yml/badge.svg)](https://github.com/Murathan-Koseoglu/Restaurant-Management-Database/actions/workflows/tests.yml)
-![MySQL](https://img.shields.io/badge/MySQL-8.0.16%2B-blue)
-[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
-
 A MySQL database that connects everything a restaurant records: orders, menu, recipes, stock,
 purchasing, reservations, deliveries and staff. Because the data is linked, one query can answer
 questions that cross departments, such as which items earn the most or what has to be reordered today.
